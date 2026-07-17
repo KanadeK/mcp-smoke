@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-smoke"
+version = "0.1.0"
+description = "CI-first contract testing and HTML reporting for MCP servers."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "KanadeK" }]
+keywords = ["mcp", "model-context-protocol", "testing", "ci", "agents"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = [
+  "pydantic>=2.5",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "build>=1.2",
+  "mypy>=1.10",
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "ruff>=0.5",
+]
+release = [
+  "pyinstaller>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/KanadeK/mcp-smoke"
+Documentation = "https://kanadek.github.io/mcp-smoke"
+Issues = "https://github.com/KanadeK/mcp-smoke/issues"
+Source = "https://github.com/KanadeK/mcp-smoke"
+
+[project.scripts]
+mcp-smoke = "mcp_smoke.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_smoke"]
+
+[tool.pytest.ini_options]
+addopts = "-q --cov=src/mcp_smoke --cov-report=term-missing --cov-report=xml"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_configs = true
+ignore_missing_imports = true

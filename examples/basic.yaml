@@ -1,0 +1,23 @@
+server:
+  transport: stdio
+  command: python
+  args:
+    - examples/fake_server.py
+
+assertions:
+  require_tools:
+    - ping
+  require_resources: []
+  require_prompts: []
+
+scenarios:
+  - name: ping tool should return pong
+    steps:
+      - type: call_tool
+        tool: ping
+        arguments:
+          message: hello
+        expect:
+          status: success
+          jsonpath:
+            "$.content[0].text": "pong: hello"

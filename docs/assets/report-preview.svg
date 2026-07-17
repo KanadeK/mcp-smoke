@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" role="img" aria-label="mcp-smoke report preview">
+  <rect width="920" height="420" fill="#f6f8fa"/>
+  <rect x="42" y="36" width="836" height="348" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="78" y="88" fill="#24292f" font-family="Arial,sans-serif" font-size="32" font-weight="700">MCP Smoke Report</text>
+  <rect x="78" y="116" width="760" height="54" rx="7" fill="#f0fff4" stroke="#2ea043"/>
+  <text x="102" y="149" fill="#1a7f37" font-family="Arial,sans-serif" font-size="18" font-weight="700">Passed</text>
+  <text x="178" y="149" fill="#57606a" font-family="Arial,sans-serif" font-size="15">0/5 checks failed</text>
+  <g font-family="Arial,sans-serif">
+    <rect x="78" y="198" width="760" height="42" fill="#f6f8fa" stroke="#d0d7de"/>
+    <text x="104" y="224" fill="#57606a" font-size="12" font-weight="700">STATUS</text>
+    <text x="220" y="224" fill="#57606a" font-size="12" font-weight="700">CHECK</text>
+    <text x="520" y="224" fill="#57606a" font-size="12" font-weight="700">MESSAGE</text>
+    <rect x="78" y="240" width="760" height="44" fill="#ffffff" stroke="#d0d7de"/>
+    <rect x="102" y="252" width="52" height="20" rx="10" fill="#1a7f37"/>
+    <text x="128" y="267" fill="#ffffff" font-size="12" text-anchor="middle">pass</text>
+    <text x="220" y="267" fill="#24292f" font-size="14">required:tool:ping</text>
+    <text x="520" y="267" fill="#24292f" font-size="14">Required tool 'ping' is available.</text>
+    <rect x="78" y="284" width="760" height="44" fill="#ffffff" stroke="#d0d7de"/>
+    <rect x="102" y="296" width="52" height="20" rx="10" fill="#1a7f37"/>
+    <text x="128" y="311" fill="#ffffff" font-size="12" text-anchor="middle">pass</text>
+    <text x="220" y="311" fill="#24292f" font-size="14">ping tool should return pong</text>
+    <text x="520" y="311" fill="#24292f" font-size="14">call_tool: Step passed.</text>
+  </g>
+</svg>
