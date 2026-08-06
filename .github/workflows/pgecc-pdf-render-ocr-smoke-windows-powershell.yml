@@ -1,0 +1,79 @@
+name: PGECC PDF Render OCR Smoke WindowsPowerShell
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdf-render-ocr-windows-powershell:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tesseract
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          choco install tesseract --yes --no-progress --limit-output
+          $root='C:\Program Files\Tesseract-OCR'
+          if(-not(Test-Path "$root\tesseract.exe")){throw 'tesseract.exe missing'}
+          Invoke-WebRequest 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata' -OutFile "$root\tessdata\eng.traineddata"
+          "TESSERACT_ROOT=$root" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Generate minimal PDF and render script
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          stream=b"BT /F1 40 Tf 72 500 Td (Contract Amount 12345) Tj ET"
+          objs=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",b"<< /Length %d >>\nstream\n"%len(stream)+stream+b"\nendstream",b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+          out=bytearray(b"%PDF-1.4\n"); offsets=[0]
+          for i,obj in enumerate(objs,1): offsets.append(len(out)); out+=f"{i} 0 obj\n".encode()+obj+b"\nendobj\n"
+          xref=len(out); out+=f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode()
+          for off in offsets[1:]: out+=f"{off:010d} 00000 n \n".encode()
+          out+=f"trailer\n<< /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+          Path('ocr-smoke.pdf').write_bytes(out)
+          '@ | python -
+          @'
+          param([Parameter(Mandatory=$true)][string]$InputPath,[int]$Page=1,[Parameter(Mandatory=$true)][string]$OutputPath)
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Runtime.WindowsRuntime
+          $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+          $null=[Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]
+          $methods=[System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object{$_.Name -eq 'AsTask'}
+          function Await($op,[Type]$type){$m=$methods|Where-Object{$_.IsGenericMethod -and $_.GetParameters().Count -eq 1}|Select-Object -First 1;$t=$m.MakeGenericMethod($type).Invoke($null,@($op));$t.Wait();return $t.Result}
+          $file=Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($InputPath)) ([Windows.Storage.StorageFile])
+          $stream=Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+          $doc=Await ([Windows.Data.Pdf.PdfDocument]::LoadFromStreamAsync($stream)) ([Windows.Data.Pdf.PdfDocument])
+          if($Page -lt 1 -or $Page -gt $doc.PageCount){throw 'PDF page out of range'}
+          $pdfPage=$doc.GetPage($Page-1)
+          $mem=New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+          $options=New-Object Windows.Data.Pdf.PdfPageRenderOptions
+          $options.DestinationWidth=2400
+          $task=[System.WindowsRuntimeSystemExtensions]::AsTask($pdfPage.RenderToStreamAsync($mem,$options));$task.Wait();$mem.Seek(0)
+          $reader=New-Object Windows.Storage.Streams.DataReader($mem.GetInputStreamAt(0))
+          $loaded=Await ($reader.LoadAsync([uint32]$mem.Size)) ([uint32])
+          $bytes=New-Object byte[] $loaded
+          $reader.ReadBytes($bytes)
+          [IO.File]::WriteAllBytes($OutputPath,$bytes)
+          $reader.Dispose();$pdfPage.Dispose();$stream.Dispose();$mem.Dispose()
+          '@ | Set-Content render.ps1 -Encoding UTF8
+      - name: Render with Windows PowerShell 5.1
+        shell: pwsh
+        run: |
+          $input=(Resolve-Path 'ocr-smoke.pdf').Path
+          $output=(Join-Path $PWD 'ocr-smoke.png')
+          & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File render.ps1 -InputPath $input -Page 1 -OutputPath $output
+          if($LASTEXITCODE -ne 0){throw "render failed with $LASTEXITCODE"}
+          if((Get-Item $output).Length -lt 1000){throw 'rendered image invalid'}
+      - name: OCR rendered PDF page
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:TESSERACT_ROOT 'tesseract.exe'
+          $data=Join-Path $env:TESSERACT_ROOT 'tessdata'
+          $text=(& $exe (Resolve-Path 'ocr-smoke.png').Path stdout --tessdata-dir $data -l eng --oem 1 --psm 6 2>&1) -join ' '
+          Write-Host "PDF OCR result: $text"
+          if($text -notmatch '12345'){throw "PDF render OCR failed: $text"}
