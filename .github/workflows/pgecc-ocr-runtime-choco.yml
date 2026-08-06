@@ -1,0 +1,89 @@
+name: PGECC OCR Runtime Build Choco
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ocr-runtime-choco:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tesseract with Chocolatey
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install tesseract --yes --no-progress --limit-output
+          $candidates = @(
+            'C:\Program Files\Tesseract-OCR',
+            'C:\Program Files (x86)\Tesseract-OCR',
+            'C:\ProgramData\chocolatey\lib\tesseract\tools'
+          )
+          $installDir = $null
+          foreach ($candidate in $candidates) {
+            if (Test-Path (Join-Path $candidate 'tesseract.exe')) { $installDir = $candidate; break }
+          }
+          if (-not $installDir) {
+            $command = Get-Command tesseract.exe -ErrorAction SilentlyContinue
+            if ($command) { $installDir = Split-Path $command.Source -Parent }
+          }
+          if (-not $installDir) { throw 'tesseract.exe not found after Chocolatey installation' }
+          "TESSERACT_DIR=$installDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & (Join-Path $installDir 'tesseract.exe') --version
+      - name: Assemble and verify portable runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = $env:TESSERACT_DIR
+          $dest = Join-Path $PWD 'ocr-runtime'
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Copy-Item (Join-Path $source 'tesseract.exe') $dest -Force
+          Get-ChildItem $source -Filter '*.dll' -File | Copy-Item -Destination $dest -Force
+          foreach ($pattern in @('COPYING*','LICENSE*','NOTICE*','README*','AUTHORS*')) {
+            Get-ChildItem $source -Filter $pattern -File -ErrorAction SilentlyContinue | Copy-Item -Destination $dest -Force
+          }
+          $tessdata = Join-Path $dest 'tessdata'
+          New-Item -ItemType Directory -Path $tessdata -Force | Out-Null
+          foreach ($dirName in @('configs','tessconfigs')) {
+            $sourceDir = Join-Path $source (Join-Path 'tessdata' $dirName)
+            if (Test-Path $sourceDir) { Copy-Item $sourceDir $tessdata -Recurse -Force }
+          }
+          $langs = @{
+            'chi_sim' = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/chi_sim.traineddata'
+            'eng' = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata'
+            'osd' = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/osd.traineddata'
+          }
+          foreach ($lang in $langs.GetEnumerator()) { Invoke-WebRequest $lang.Value -OutFile (Join-Path $tessdata ($lang.Name + '.traineddata')) }
+          @"
+          Component: Tesseract OCR portable runtime
+          Build source: Chocolatey Windows package
+          Languages: chi_sim, eng, osd (tessdata_fast)
+          Purpose: local OCR only; this is not a large language model.
+          "@ | Set-Content (Join-Path $dest 'PGECC_OCR_RUNTIME_INFO.txt') -Encoding utf8
+          $exe = Join-Path $dest 'tesseract.exe'
+          $langText = (& $exe --tessdata-dir $tessdata --list-langs) -join "`n"
+          foreach ($required in @('chi_sim','eng','osd')) { if ($langText -notmatch "(?m)^$required$") { throw "Missing language $required" } }
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 1000,220
+          $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White)
+          $font = New-Object System.Drawing.Font('Microsoft YaHei',42,[System.Drawing.FontStyle]::Regular,[System.Drawing.GraphicsUnit]::Pixel)
+          $g.DrawString('合同金额 12345 元',$font,[System.Drawing.Brushes]::Black,20,60)
+          $image = Join-Path $env:RUNNER_TEMP 'ocr-smoke.png'; $bmp.Save($image,[System.Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $font.Dispose(); $bmp.Dispose()
+          $ocrText = (& $exe $image stdout --tessdata-dir $tessdata -l chi_sim+eng --psm 7 2>&1) -join ' '
+          Write-Host "OCR result: $ocrText"
+          if ($ocrText -notmatch '12345') { throw "OCR smoke test failed: $ocrText" }
+          Get-ChildItem $dest -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $($_.Path.Substring($dest.Length + 1))" } | Set-Content (Join-Path $dest 'SHA256SUMS.txt') -Encoding ascii
+          Compress-Archive -Path (Join-Path $dest '*') -DestinationPath (Join-Path $PWD 'PGECC-OCR-Windows-x64.zip') -CompressionLevel Optimal
+      - name: Upload OCR runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PGECC-OCR-Windows-x64-choco
+          path: PGECC-OCR-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
